@@ -1,7 +1,7 @@
 # Automated bug-finding tests: German Quiz (app)
 
-Last reviewed: 333ef5f 2026-10-24
-Created by the skill `gerar-teste-automatizado` (create mode) during the first maintenance review. Update mode starts from the commit above.
+Last reviewed: 0ef4851 2026-12-14
+Created by the skill `gerar-teste-automatizado` (create mode) during the first maintenance review. Update mode starts from the commit above (first review: 333ef5f, 2026-10-24).
 
 ## Analysis summary
 The `:core` module (1 110 lines of pure Kotlin) holds the rules that matter: spaced repetition, grading, queue, session, daily goal and calendar, backup import, content-pack validation, update checks. The project already has a strong suite (requirements with `REQ` tags, property tests with an independent oracle, shared conformance vectors with the web twin, a 30-fault mutation check, 96.7 % line coverage of the logic packages). This review therefore did not add volume; it hunted for what that suite cannot see: places where the oracle is the code itself, and numeric and boundary edges outside the usual range. Risks by cost of error: wrong results or lost progress (backup import, scheduling), a bad downloaded pool (QP-2), the update path (UP-1). Observed: all tests below ran. Inferred: the risk ranking. Hypotheses are marked.
@@ -34,6 +34,12 @@ tools/quality_gate.sh                              # everything; --mutation for 
 
 ## Results (observed, 2026-10-24)
 `:core:test` after the fix: all test classes pass; `BugHuntTest` has 17 tests, all run and pass (the three findings were first written as skipped tests, then fixed when Giovanni decided). Before the fix 3 of them failed (below) and 1 failed because of a wrong expectation of mine (longest streak is 4, not 3), corrected. The full quality gate passed. The existing 30-fault mutation check was not rerun in this review (slow, run weekly by CI and by `promote`).
+
+## Update of 2026-12-14 (update mode, from 333ef5f to 0ef4851)
+Read: what changed in `:core` and `:app` since the first review: the FSP-Fälle mode (`FspCase.kt`, `FspCaseRun`, `FspGrading`, `CardFactory.fspCaseCard`, pack schema 3 with `vocab/fsp_cases.json`, `StudyController.pickInCase/startCase/finishCase`, `StudyEngine.answer` with `gradeOverride`), the in-app updater split (`AppUpdater.kt`) and the three fixes F1-F3. The FSP code already has its own suite (`FspCaseTest`, 14 tests: template, ordering, grading boundaries, first-try scoring, malformed steps) and the gate's mutation run covers it; the F1-F3 regression tests in `BugHuntTest` still pass. Observed: `tools/quality_gate.sh` passed (100 web tests, traceability 40 requirements, lint, fitness) in the pipeline-check run of 2026-12-14.
+Defect found and fixed (test first, it failed before the fix):
+5. **Fixed (corrective), finding F4.** `FspCaseRun.score` divided by `case.steps.size`: for a case without steps (`parseFspCases` accepts an empty list) it was NaN. `FspGrading.passed(NaN)` is false, so such a case would count as failed without any message. Unreachable today (the 58 built cases follow the 34-step template, checked by `tools/check_fsp_cases.py` and `FspCaseTest`). Reproduce: `BugHuntTest."a case with no steps has the score 0, never NaN, and does not pass"` (requirement FS-4).
+Not covered, still: Android UI code (`FspCaseScreen`, `AppUpdater`) and the controller's FSP functions run only through the device acceptance tests, which were NOT run in this review (the phone was not touched). The web twin (`~/dev/QuizWeb/src/fsp.js`) was not read for the same empty-case edge: hypothesis, left to the web project.
 
 ## Coverage
 Not re-measured here: the gate's JaCoCo floor (logic packages 96.7 % lines at the last run) stays the measure. Branch coverage is not reported by the gate.

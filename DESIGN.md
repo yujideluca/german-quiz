@@ -4,7 +4,7 @@ An offline Android app for drilling basic B2 German vocabulary with Anki-style s
 This file explains **how the app is built** and **why** each choice was made. It is a living
 document: see [How this file is maintained](#how-this-file-is-maintained).
 
-Last updated: 2026-11-18
+Last updated: 2026-12-14
 
 ---
 
@@ -63,14 +63,14 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph appmod[":app (Android)"]
-        ui[ui/<br/>Compose screens, ViewModel]
+        ui[ui/<br/>Compose screens (incl. FSP case screen),<br/>ViewModel, in-app updater]
         ctrl[StudyController<br/>the facade the UI calls]
         data[data/<br/>progress, settings, training stores,<br/>update client, content store and updater]
         android[android/<br/>logcat, installer, locale]
     end
     subgraph coremod[":core (pure Kotlin/JVM, no Android)"]
         domain[domain/<br/>scheduler, grader, queue, session,<br/>daily goal, calendar, backup codec]
-        content[content/<br/>vocabulary models and parsers,<br/>card and distractor factories]
+        content[content/<br/>vocabulary models and parsers,<br/>card and distractor factories,<br/>FSP cases and their run]
         debug[debug/<br/>DebugFlags, StudyLog]
     end
     assets[(assets/vocab, assets/i18n, content.json<br/>built by tools/build_vocab.py)]
@@ -87,12 +87,12 @@ flowchart TB
 ```
 core/src/main/java/dev/yuji/quiz       (Gradle module :core, Kotlin/JVM plugin only)
 ├── domain/    cards, progress, scheduler, grader, queue pipeline, session engine, daily goal, backup codec
-├── content/   vocabulary models and JSON parsers, distractor generation, card factory (vocabulary -> cards)
+├── content/   vocabulary models and JSON parsers, distractor generation, card factory (vocabulary -> cards), FSP cases (`FspCase`, `FspCaseRun`, `FspGrading`)
 └── debug/     DebugFlags, StudyLog channels
 app/src/main/java/dev/yuji/quiz        (Gradle module :app, depends on :core)
 ├── data/      persistence: progress store (JSON file), settings store, vocabulary source (assets)
 ├── android/   thin Android adapters (logcat logger, installer, locale)
-├── ui/        Compose screens and the ViewModel
+├── ui/        Compose screens (incl. `FspCaseScreen`), the ViewModel and the in-app updater (`AppUpdater`)
 ├── StudyController.kt   the single facade the UI talks to
 └── MainActivity.kt
 ```
@@ -117,6 +117,10 @@ their alternatives are in [`docs/adr/`](docs/adr/README.md).
 - **`StudyEngine` / `StudySession`** hold the running session as immutable state with pure transitions.
 - **`StudyController`** wires store, clock, pipeline and engine together and is the only thing the
   UI calls.
+- **`FspCaseRun`** is one simulated FSP case being played: an immutable state (step, first-try results, wrong picks),
+  every move returns a copy; `FspGrading` turns its score into the grade the scheduler sees
+  ([ADR-0014](docs/adr/0014-fsp-case-simulations.md)). `StudyController` starts a case from its card, counts each
+  solved step for the day and answers the whole case once.
 - **`Clock`** is an injected interface so tests control time.
 
 ## 4. Spaced repetition
@@ -370,6 +374,8 @@ Newest first. Add an entry whenever a decision changes the design. **Type** is t
 
 | Date | Type | Decision | Why |
 |---|---|---|---|
+| 2026-12-14 | Corrective | **`FspCaseRun.score` is 0 for a case without steps** (was NaN, 0/0; found by the bug-finding update, `BugHuntTest`, requirement FS-4). Unreachable with the built cases (the template has 34 steps, `tools/check_fsp_cases.py`), so no player saw it; same class as the daily-goal fraction fixed on 2026-10-24 | An undefined score would silently fail a case; the test was written first and failed before the fix |
+| 2026-12-14 | Preventive | **Monthly architecture review** (due 2026-11-22, run late): pipeline-check v0.8.0, local mode, report of 2026-12-14: 0 falhas, 1 aviso (apk-bytes, 82 % of 3 MB), 0 pulados; 1 proposal, created as german-quiz#12 (P3). DESIGN.md section 3 now names the FSP case classes and the in-app updater; `docs/TESTES-AUTOMATIZADOS.md` updated (update mode) | Monthly review standard (ADR-0013): the program measures, the skill judges. The diagrams had not followed the FSP mode (ADR-0014) |
 | 2026-11-18 | Preventive | **Main is protected for the owner too; `tools/push_main.sh` is the way to main** ([ADR-0015](docs/adr/0015-main-protected-for-everyone.md)): the commit goes to a branch `ci-<commit>`, CI runs, main moves only on green, the branch is deleted | The protection rule exempted administrators and every push is the administrator's, so it never stopped anything (audit 2026-11-18). Rehearsed on a copy of main before it was switched on |
 | 2026-11-07 | Corrective | **`publish_content.sh promote` no longer pushes straight to the web repo's main**: GitHub protects that branch (the `test` check must pass first), so the push was refused. The web step now runs first: it commits the pool to a branch `pool-<version>`, waits for that commit's `test` run (`gh run watch`), and only then promotes the feed main and moves the web main to the tested commit, deleting the branch. A failed or missing run promotes nothing and keeps the branch | Found when the same protection refused other direct pushes on 2026-11-07; checked against throwaway feed and web repos with a stand-in `gh` (CI failing: nothing promoted, branch kept; CI passing: both mains moved, branch deleted, `sw.js` VERSION +1) |
 | 2026-11-07 | Perfective | **FSP cases read like a script; each step counts for the day** ([ADR-0014](docs/adr/0014-fsp-case-simulations.md) decisions 6 and 7). Steps no longer ask a quiz question ("Wie fragen Sie nach …?"): the `situation` narrates what the patient or the Oberarzt answers and does after the player's last line (shown above it), so `question` is gone and `reply` stays only on the last step of a part (FS-6, enforced by `check_fsp_cases.py` and `FspCaseTest`). Pack schema 3. Each solved step adds one answered question to the daily goal and the streak calendar through `StudyController.pickInCase`, while the scheduler still sees one card per case (FS-7). All 58 cases rewritten (reference by hand, 57 by Sonnet authors and reviewers) | Giovanni: the case is one card for the scheduler but each answer counts for the streak; the steps should show what the patient does or answers, like a written version of the simulation |

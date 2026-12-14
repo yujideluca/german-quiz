@@ -1,12 +1,15 @@
 package dev.yuji.quiz.domain
 
-// REQ DG-1 DG-2 MG-1 UP-1 PE-3
+// REQ DG-1 DG-2 MG-1 UP-1 PE-3 FS-4
 
 import dev.yuji.quiz.content.CONTENT_FILES
 import dev.yuji.quiz.content.CONTENT_SCHEMA
 import dev.yuji.quiz.content.ContentCheck
 import dev.yuji.quiz.content.ContentManifest
 import dev.yuji.quiz.content.ContentProblem
+import dev.yuji.quiz.content.FspCase
+import dev.yuji.quiz.content.FspCaseRun
+import dev.yuji.quiz.content.FspGrading
 import dev.yuji.quiz.content.prefersDownloaded
 import dev.yuji.quiz.content.shouldDownloadContent
 import dev.yuji.quiz.content.validateContentPack
@@ -144,5 +147,15 @@ class BugHuntTest {
 
     @Test fun `search finds the sharp s by its double s spelling`() {
         assertEquals(1, searchManagedCards(listOf(managed("Straße")), "strasse").size)
+    }
+
+    // ---- FSP cases (FS-4): the score is a share of first-try right steps, never undefined ----
+
+    @Test fun `a case with no steps has the score 0, never NaN, and does not pass`() {
+        val empty = FspCase("e", "Area", "Beschwerde", "Diagnose", "common_FSP", 0, "Patient", emptyList())
+        val run = FspCaseRun(empty, seed = 1)
+        assertTrue(run.isFinished)
+        assertEquals(0.0, run.score, 0.0)
+        assertFalse(FspGrading.passed(run.score))
     }
 }

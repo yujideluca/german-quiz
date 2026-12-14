@@ -113,8 +113,8 @@ data class FspCaseRun(
     /** Moves to the next step; ignored until the current one is solved. */
     fun next(): FspCaseRun = if (!solved) this else copy(stepIndex = stepIndex + 1, wrongPicks = emptySet(), solved = false)
 
-    /** Share of steps right at the first pick, over all steps of the case. */
-    val score: Double get() = firstTry.count { it }.toDouble() / case.steps.size
+    /** Share of steps right at the first pick, over all steps of the case; a case without steps scores 0, never NaN. */
+    val score: Double get() = if (case.steps.isEmpty()) 0.0 else firstTry.count { it }.toDouble() / case.steps.size
 
     /** Part number -> (first-try right, steps) over the finished steps. */
     fun partScores(): Map<Int, Pair<Int, Int>> =
